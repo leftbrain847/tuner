@@ -19,6 +19,7 @@ export const UI = {
   grainAlpha: 0.11,
   plastic: { topLight: 0.16, bottomShade: 0.2, rimLight: 0.22, rimShade: 0.18 },
   tone: { seconds: 2.5, level: 0.3, harmonics: [1, 0.5, 0.25, 0.12, 0.06] }, // reference note
+  resumeMs: 1500, // give the phone this long to let audio start before saying it didn't
   toneTailMs: 250, // ignore the mic this long after a reference note, so it never hears itself
   // Block Drop's muted tones: one per string, light then dark theme.
   tones: {
@@ -199,19 +200,21 @@ function draw() {
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
 function show() {
+  const allDone = tuned.size === tuning().length;
+  const inTune = Boolean(view && Math.abs(view.off) <= settings.window);
   if (view) {
     const c = Math.round(view.off);
     setText(els.note, noteLabel(tuning()[view.string]));
     setText(els.cents, `${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(c)}`);
     setText(els.hz, view.hz.toFixed(1));
-    setText(els.advice, tuned.size === tuning().length ? 'All six in tune' : advice(view.off, settings.window));
+    setText(els.advice, allDone && inTune ? 'All six in tune' : advice(view.off, settings.window));
   } else {
     setText(els.note, picked === null ? '–' : noteLabel(tuning()[picked]));
     setText(els.cents, '–');
     setText(els.hz, picked === null ? '–' : midiToHz(tuning()[picked], settings.a4).toFixed(1));
-    setText(els.advice, !source ? 'Ready' : tuned.size === tuning().length ? 'All six in tune' : 'Play a string');
+    setText(els.advice, !source ? 'Ready' : allDone ? 'All six in tune' : 'Play a string');
   }
-  els.advice.classList.toggle('ok', tuned.size === tuning().length || Boolean(view && Math.abs(view.off) <= settings.window));
+  els.advice.classList.toggle('ok', inTune || (allDone && !view));
   const colors = tones();
   [...els.strings.children].forEach((b, i) => {
     b.style.setProperty('--tone', colors[i]);
@@ -228,7 +231,8 @@ function show() {
 
 function read(now) {
   let found = null;
-  if (now >= muteUntil) {
+  if (source.awake && !source.awake()) audio.resume().catch(() => {}); // a call or Siri cut in: show nothing rather than a frozen note
+  else if (now >= muteUntil) {
     source.read(buf);
     found = detect(buf, source.sampleRate);
   }
@@ -285,8 +289,9 @@ async function openMic(mine) {
   if (mine !== run) { got.getTracks().forEach((t) => t.stop()); return null; }
   if (!ctx) { got.getTracks().forEach((t) => t.stop()); throw new Error('no audio'); }
   stream = got;
-  if (ctx.state !== 'running') await ctx.resume();
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => { setTimeout(r, UI.resumeMs); })]);
   if (mine !== run) { got.getTracks().forEach((t) => t.stop()); return null; }
+  if (ctx.state !== 'running') throw new Error('audio did not start'); // stop() turns the mic off
   const node = ctx.createMediaStreamSource(got);
   const tap = ctx.createAnalyser();
   tap.fftSize = PITCH.windowSize;
@@ -294,7 +299,7 @@ async function openMic(mine) {
   quiet.gain.value = 0;
   node.connect(tap).connect(quiet).connect(ctx.destination);
   got.getAudioTracks()[0].addEventListener('ended', () => { if (stream === got) stop(MIC_HELP.ended); });
-  return { sampleRate: ctx.sampleRate, read: (b) => tap.getFloatTimeDomainData(b), close: () => { node.disconnect(); tap.disconnect(); quiet.disconnect(); } };
+  return { sampleRate: ctx.sampleRate, awake: () => ctx.state === 'running', read: (b) => tap.getFloatTimeDomainData(b), close: () => { node.disconnect(); tap.disconnect(); quiet.disconnect(); } };
 }
 
 async function start() {
@@ -305,6 +310,7 @@ async function start() {
   try {
     const s = typeof demoSource === 'function' ? demoSource(tuning().map((m) => midiToHz(m, settings.a4))) : await openMic(mine);
     if (!s) return;
+    if (document.hidden) { s.close?.(); stop(); return; } // switched away while the permission prompt was up
     source = s;
     tuned = new Set();
     trail = [];
@@ -312,7 +318,7 @@ async function start() {
     hold.reset();
     els.overlay.hidden = true;
     els.listen.textContent = 'Stop';
-    navigator.wakeLock?.request('screen').then((w) => { if (source) wake = w; else w.release(); }).catch(() => {}); // keep the screen on
+    navigator.wakeLock?.request('screen').then((w) => { if (source && mine === run) wake = w; else w.release(); }).catch(() => {}); // keep the screen on
     show();
   } catch (e) {
     if (mine === run) stop(MIC_HELP[e.name] ?? MIC_HELP.other);
@@ -354,7 +360,7 @@ function silence() {
 }
 
 function playTone(hz) {
-  if (!source) session('playback'); // iPhone: heard even with the silent switch on
+  if (!source && !starting) session('playback'); // iPhone: heard even with the silent switch on
   const ctx = context();
   if (!ctx) return;
   silence();
@@ -423,7 +429,7 @@ function apply(changed) {
     view = null;
     blockX = null;
   }
-  if (changed === 'tuning') { picked = null; silence(); }
+  if (changed === 'tuning') { picked = null; silence(); muteUntil = Math.min(muteUntil, performance.now() + UI.toneTailMs); }
   if (changed === undefined || changed === 'tuning') buildStrings();
   show();
   layout();

@@ -4,7 +4,7 @@ export const PITCH = {
   windowSize: 4096, // samples per reading: about 85 ms at 48 kHz, seven cycles of a low E
   minHz: 62, // below a low D, above 60 Hz mains hum
   maxHz: 700,
-  peakShare: 0.88, // take the first peak this close to the tallest one: this is what stops octave slips
+  peakShare: 0.97, // take the first peak this close to the tallest one: this is what stops octave slips
   minClarity: 0.9, // 1 = a perfectly steady tone; speech and knocks sit lower
   minRms: 0.0015, // quieter than this is silence
   softenHz: 900, // fade out sound above this first: hiss and pick noise blur the peaks of a dying low string

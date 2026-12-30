@@ -28,7 +28,10 @@ export function matchString(hz, tuning, a4 = 440, picked = null) {
   return { string, off: centsOff(hz, tuning[string], a4) };
 }
 
+export const FAR_CENTS = 300; // this far out is as likely the wrong string, and over-tightening one can snap it
+
 export function advice(off, windowCents) {
+  if (Math.abs(off) > FAR_CENTS) return 'Far off. Right string?';
   if (Math.abs(off) <= windowCents) return 'In tune';
   return off < 0 ? 'Tighten' : 'Loosen';
 }

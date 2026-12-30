@@ -25,6 +25,7 @@ test('flat means tighten, sharp means loosen', () => {
   assert.equal(advice(-20, 5), 'Tighten');
   assert.equal(advice(20, 5), 'Loosen');
   assert.equal(advice(-5, 5), 'In tune');
+  assert.match(advice(-500, 5), /Right string/, 'never says tighten when it may be the wrong string');
 });
 
 test('concert pitch moves every target', () => assert.ok(Math.abs(centsOff(432, 69, 432)) < 1e-9));

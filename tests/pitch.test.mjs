@@ -28,6 +28,14 @@ test('no octave slip when a phone mic all but loses the low fundamental', () => 
   }
 });
 
+test('no octave slip when the odd harmonics are weak', () => {
+  for (const third of [0.05, 0.1, 0.2]) for (const midi of [38, 45, 50]) for (const sampleRate of RATES) {
+    const cfg = { harmonics: [0.3, 1, third, 0.5, third / 2, 0.2], decay: 1, noise: 0.002, level: 0.1 };
+    const got = detect(pluck({ hz: midiToHz(midi), sampleRate, n, cfg }), sampleRate);
+    assert.ok(!got || Math.abs(centsOff(got.hz, midi)) < 5, `${noteLabel(midi)} with third at ${third} read as ${got?.hz}`);
+  }
+});
+
 test('silence and hiss are not notes', () => {
   assert.equal(detect(new Float32Array(n), 48000), null);
   const cfg = { harmonics: [], decay: 1, noise: 0.1, level: 0 };
