@@ -1,21 +1,29 @@
-# PROJECT_NAME
+# Guitar Tuner
 
-One line: what this does and who it's for.
+A guitar tuner in one self-contained page: play a string and slide the block into the middle column. The look is Block Drop's.
+
+- Finds the string for you, or tap a string to hear its note and tune only that one (tap again for all).
+- Standard, Drop D, half step down and DADGAD; concert pitch 430 to 450 Hz; in-tune window 2 to 10 cents.
+- Sound is read on the device and never recorded or sent. The page loads nothing, so a saved copy works offline.
 
 ## Run
 ```
-# exact commands from a clean clone
+node scripts/build.mjs        # writes dist/guitar-tuner.html and demo/tile.html (Node 22+, no dependencies)
+python3 -m http.server 8000   # then open http://localhost:8000/dist/guitar-tuner.html
 ```
+Browsers only allow the microphone on https or localhost.
 
 ## Test
 ```
-# exact test command (CI runs the same thing)
+node --test
 ```
+Made-up plucked strings go through the real detector: every string of every tuning must read within 2 cents.
 
 ## Deployed
-- Live: (link)
-- Day snapshot: `YYYY-MM-DD - Project` (frozen; never edited)
-- Living version: `live/Project.html` (updated by every later change)
+- Live: https://leftbrain847.github.io/november_sprint/2026-12-29-guitar-tuner.html
+- Day snapshot: `snapshots/2026-12-29 - Guitar Tuner.html` (public) (frozen; never edited)
+- Living version: none yet; the first later change creates `live/Guitar Tuner.html`
+- Homepage picture and clip: `demo/tile.html`, the same page fed made-up strings (a robot browser has no guitar), played by `demo/clip.json`
 
 ## Ship a sprint day
 Set `project` in `sprint.config.json`, then freeze the day's page:
