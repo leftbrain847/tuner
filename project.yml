@@ -5,4 +5,4 @@ what: "Guitar Tuner: offline guitar tuner in one self-contained page, with Block
 next: "Try it with a real guitar on J's phone; later changes go to live/Guitar Tuner.html"
 active: false         # true pulls this repo's tasks into J's queue
 public: true          # informational; each sprint day's snapshot decides publishing
-settings_done: false  # J sets the repo settings listed in CLAUDE.md, then this flips to true
+settings_done: true   # J confirmed 2026-12-29
