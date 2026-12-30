@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="sprint-public" content="yes">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Guitar Tuner</title>
+<meta name="description" content="A guitar tuner that works offline. Play a string and slide the block into the middle column.">
+<style>
+:root {
+  --bg: #f4f3f0;
+  --panel: #ffffff;
+  --ink: #1d1d1f;
+  --muted: #6b6862;
+  --line: #e4e2dc;
+  --grid: #efeee9;
+  --accent: #2f2f33;
+  --radius: 14px;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --bg: #121214;
+    --panel: #1a1a1d;
+    --ink: #ececec;
+    --muted: #9a9aa2;
+    --line: #2a2a2f;
+    --grid: #202024;
+    --accent: #ececec;
+  }
+}
+:root[data-theme=dark] {
+  --bg: #121214;
+  --panel: #1a1a1d;
+  --ink: #ececec;
+  --muted: #9a9aa2;
+  --line: #2a2a2f;
+  --grid: #202024;
+  --accent: #ececec;
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.app {
+  height: 100dvh;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.top { display: flex; align-items: center; justify-content: space-between; }
+h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+button:active { transform: scale(0.97); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon { min-height: 44px; min-width: 44px; font-size: 13px; padding: 6px 12px; color: var(--muted); }
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.stats > div {
+  background: var(--plastic), var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.stats span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.stats b { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.board-wrap { position: relative; }
+#board {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: block;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  border-radius: var(--radius);
+}
+.overlay[hidden] { display: none; }
+.overlay-title { font-size: 22px; font-weight: 600; margin: 0; }
+.overlay-sub { font-size: 15px; line-height: 1.4; color: var(--muted); margin: 0 0 10px; padding: 0 22px; text-align: center; }
+.overlay button { min-height: 48px; padding: 10px 28px; font-weight: 600; background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 12px; min-height: 16px; }
+.foot b { color: var(--ink); font-weight: 600; }
+.top-btns { display: flex; gap: 8px; }
+.gear { width: 44px; padding: 6px 0; display: grid; place-items: center; }
+
+/* Matte plastic surfaces: a soft top light, a shaded underside, no gloss. */
+:root { --plastic: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,0) 45%, rgba(0,0,0,.12)); }
+
+/* Settings: a bottom sheet on a phone, a centred card on a wide screen; the game holds still while it's open. */
+.scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.32); }
+.scrim[hidden] { display: none; }
+.sheet {
+  width: 100%; max-width: 440px; max-height: 86dvh; overflow-y: auto; padding: 14px 20px max(18px, env(safe-area-inset-bottom));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 20px 20px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18);
+}
+@media (min-width: 600px) and (min-height: 600px) { .scrim { align-items: center; } .sheet { border-radius: 20px; max-height: calc(100dvh - 48px); } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sheet-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+#sheet-done { min-height: 44px; padding: 0 18px; font-weight: 600; background: var(--accent); color: var(--bg); border-color: var(--accent); }
+#sheet-body { display: flex; flex-direction: column; gap: 18px; }
+.set-row { display: flex; flex-direction: column; gap: 6px; }
+.set-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.set-label { margin: 0; font-size: 15px; font-weight: 600; }
+.set-value { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.set-blurb { margin: 0; min-height: 1.3em; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: 12px; border: 1px solid var(--line); background: var(--grid); }
+.seg-opt { min-width: 0; min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
+.seg-opt.on { background: var(--plastic), var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 1px var(--line) inset; }
+/* Sliders: a recessed track and a round matte knob. */
+.set-range { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; touch-action: pan-y; }
+.set-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); box-shadow: inset 0 1px 2px rgba(0,0,0,.15); }
+.set-range::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); box-shadow: inset 0 1px 2px rgba(0,0,0,.15); }
+.set-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; border: 0; background: var(--plastic), var(--accent); box-shadow: 0 2px 5px rgba(0,0,0,.25); }
+.set-range::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--plastic), var(--accent); box-shadow: 0 2px 5px rgba(0,0,0,.25); }
+
+/* Tuner: the call to action above the board, the strings under it. --tone is the string's own muted colour. */
+.advice { margin: 0; text-align: center; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.advice.ok { color: var(--ok); }
+:root { --ok: #4c7558; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --ok: #8fb999; } }
+:root[data-theme=dark] { --ok: #8fb999; }
+.ends { position: absolute; left: 4px; right: 4px; top: 100%; margin-top: 5px; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.stage { padding-bottom: 22px; }
+.strings { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.string { position: relative; min-width: 0; height: 56px; font-size: 18px; font-weight: 600; background: var(--plastic), var(--panel); }
+.string.live { box-shadow: 0 0 0 2px var(--tone) inset; }
+.string.picked { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset; }
+.string.tuned { background: var(--plastic), var(--tone); color: #fff; border-color: transparent; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.string.tuned::after { content: "✓"; position: absolute; top: 3px; right: 6px; font-size: 12px; }
+@media (max-height: 600px) { .advice { font-size: 20px; } .string { height: 46px; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>Guitar Tuner</h1>
+    <div class="top-btns">
+      <button class="icon" id="listen" type="button">Start</button>
+      <button class="icon gear" id="gear" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    </div>
+  </header>
+  <section class="stats">
+    <div><span>String</span><b id="note">–</b></div>
+    <div><span>Cents</span><b id="cents">–</b></div>
+    <div><span>Hertz</span><b id="hz">–</b></div>
+  </section>
+  <p class="advice" id="advice" role="status">Ready</p>
+  <section class="stage">
+    <div class="board-wrap">
+      <canvas id="board" role="img" aria-label="Pitch board: the block sits left when flat, right when sharp, in the middle column when in tune"></canvas>
+      <div class="overlay" id="overlay">
+        <p class="overlay-title" id="overlay-title">Guitar Tuner</p>
+        <p class="overlay-sub" id="overlay-sub"></p>
+        <button type="button" id="overlay-btn">Start</button>
+      </div>
+      <div class="ends" aria-hidden="true"><span>Flat</span><span>Sharp</span></div>
+    </div>
+  </section>
+  <section class="strings" id="strings" aria-label="Strings, thickest first"></section>
+  <footer class="foot"><span id="mode"></span><span>Sound never leaves this device</span></footer>
+  <div class="scrim" id="sheet-scrim" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head"><h2 id="sheet-title">Settings</h2><button type="button" id="sheet-done">Done</button></div>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+'use strict';
+// Notes, tunings and which string a pitch belongs to. Pure: no DOM.
+
+const NOTES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+// MIDI note numbers, thickest string first.
+const TUNINGS = {
+  standard: [40, 45, 50, 55, 59, 64], // E A D G B E
+  drop_d: [38, 45, 50, 55, 59, 64], // D A D G B E
+  half_down: [39, 44, 49, 54, 58, 63], // every string a half step down
+  dadgad: [38, 45, 50, 55, 57, 62], // D A D G A D
+};
+
+const noteName = (midi) => NOTES[((midi % 12) + 12) % 12];
+const noteLabel = (midi) => `${noteName(midi)}${Math.floor(midi / 12) - 1}`;
+const midiToHz = (midi, a4 = 440) => a4 * 2 ** ((midi - 69) / 12);
+const hzToMidi = (hz, a4 = 440) => 69 + 12 * Math.log2(hz / a4);
+const centsOff = (hz, midi, a4 = 440) => 100 * (hzToMidi(hz, a4) - midi);
+
+// The string being tuned: the picked one, or the closest in pitch. off is in cents (minus = flat, tighten).
+function matchString(hz, tuning, a4 = 440, picked = null) {
+  let string = picked;
+  if (string === null) {
+    string = 0;
+    for (let i = 1; i < tuning.length; i++) {
+      if (Math.abs(centsOff(hz, tuning[i], a4)) < Math.abs(centsOff(hz, tuning[string], a4))) string = i;
+    }
+  }
+  return { string, off: centsOff(hz, tuning[string], a4) };
+}
+
+function advice(off, windowCents) {
+  if (Math.abs(off) <= windowCents) return 'In tune';
+  return off < 0 ? 'Tighten' : 'Loosen';
+}
+
+// Pitch detection (McLeod's normalised square difference) and the reading that the page shows. Pure: no DOM, no audio API.
+
+const PITCH = {
+  windowSize: 4096, // samples per reading: about 85 ms at 48 kHz, seven cycles of a low E
+  minHz: 62, // below a low D, above 60 Hz mains hum
+  maxHz: 700,
+  peakShare: 0.88, // take the first peak this close to the tallest one: this is what stops octave slips
+  minClarity: 0.9, // 1 = a perfectly steady tone; speech and knocks sit lower
+  minRms: 0.0015, // quieter than this is silence
+  softenHz: 900, // fade out sound above this first: hiss and pick noise blur the peaks of a dying low string
+  reach: 0.7, // and up to this share of the window: past it too little of the sound is left to compare
+  maxCycles: 8, // measure across up to this many cycles: any error in placing a peak is shared between them
+};
+
+function rms(buf) {
+  let s = 0;
+  for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+  return Math.sqrt(s / buf.length);
+}
+
+// Returns { hz, clarity } or null when there is no clear note.
+function detect(buf, sampleRate, cfg = PITCH) {
+  const n = buf.length;
+  if (rms(buf) < cfg.minRms) return null;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += buf[i];
+  mean /= n;
+  const x = new Float32Array(n);
+  let energy = 0;
+  const k1 = 1 - Math.exp((-2 * Math.PI * cfg.softenHz) / sampleRate);
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < n; i++) {
+    y1 += k1 * (buf[i] - mean - y1);
+    y2 += k1 * (y1 - y2);
+    x[i] = y2;
+    energy += 2 * y2 * y2;
+  }
+  const maxLag = Math.min(n >> 1, Math.ceil(sampleRate / cfg.minHz) + 1);
+  const minLag = Math.max(2, Math.floor(sampleRate / cfg.maxHz));
+  const d = new Float32Array(maxLag + 1);
+  d[0] = 1;
+  let m = energy;
+  for (let lag = 1; lag <= maxLag; lag++) {
+    m -= x[lag - 1] * x[lag - 1] + x[n - lag] * x[n - lag];
+    let r = 0;
+    for (let i = 0; i < n - lag; i++) r += x[i] * x[i + lag];
+    d[lag] = m > 0 ? (2 * r) / m : 0;
+  }
+  // One peak per positive hump, ignoring the hump around lag 0.
+  const peaks = [];
+  let lag = 1;
+  while (lag < maxLag && d[lag] > 0) lag++;
+  while (lag < maxLag) {
+    while (lag < maxLag && d[lag] <= 0) lag++;
+    let top = -1;
+    while (lag < maxLag && d[lag] > 0) {
+      if (lag >= minLag && d[lag] > d[lag - 1] && d[lag] >= d[lag + 1] && (top < 0 || d[lag] > d[top])) top = lag;
+      lag++;
+    }
+    if (top > 0) peaks.push(top);
+  }
+  if (!peaks.length) return null;
+  const tallest = Math.max(...peaks.map((p) => d[p]));
+  const p = peaks.find((q) => d[q] >= cfg.peakShare * tallest);
+  const first = refine((l) => d[l], p);
+  if (first.clarity < cfg.minClarity) return null;
+  // The same peak repeats every cycle. Walk out to the furthest one that fits and divide.
+  const at = (l) => {
+    let r = 0;
+    let e = 0;
+    for (let i = 0; i < n - l; i++) { r += x[i] * x[i + l]; e += x[i] * x[i] + x[i + l] * x[i + l]; }
+    return e > 0 ? (2 * r) / e : 0;
+  };
+  let period = first.lag;
+  for (let k = 2; k <= cfg.maxCycles && (k + 0.5) * period < n * cfg.reach; k++) {
+    let l = Math.round(k * period);
+    let steps = Math.ceil(period / 20);
+    while (steps-- > 0 && at(l + 1) > at(l)) l++;
+    while (steps-- > 0 && at(l - 1) > at(l)) l--;
+    const next = refine(at, l);
+    if (next.clarity < cfg.minClarity) break;
+    period = next.lag / k;
+  }
+  return { hz: sampleRate / period, clarity: first.clarity };
+}
+
+// Parabola through a peak and its neighbours: a fraction of a sample matters on the high strings.
+function refine(f, l) {
+  const [a, b, c] = [f(l - 1), f(l), f(l + 1)];
+  const bend = a - 2 * b + c;
+  const shift = bend < 0 ? Math.max(-1, Math.min(1, (0.5 * (a - c)) / bend)) : 0;
+  return { lag: l + shift, clarity: Math.min(1, b - 0.25 * (a - c) * shift) };
+}
+
+const TRACK = {
+  size: 5, // readings in the running median
+  jumpCents: 60, // a bigger change is a new note, not a wobble
+  jumpCount: 2, // and it must repeat before it is believed
+  holdMs: 1200, // keep showing the last note this long after it fades
+  tunedMs: 600, // stay inside the window this long to count as tuned
+};
+
+const cents = (a, b) => 1200 * Math.log2(a / b);
+
+// Smooths readings: a running median, one-off jumps ignored, the last note held for a moment after it fades.
+function createTracker(cfg = TRACK) {
+  let recent = [];
+  let odd = [];
+  let lastAt = -Infinity;
+  const median = () => [...recent].sort((p, q) => p - q)[recent.length >> 1];
+  return {
+    push(hz, now) {
+      if (hz === null) {
+        if (now - lastAt > cfg.holdMs) { recent = []; odd = []; return null; }
+        return recent.length ? { hz: median(), fresh: false } : null;
+      }
+      if (recent.length && Math.abs(cents(hz, median())) > cfg.jumpCents) {
+        odd.push(hz);
+        if (odd.length < cfg.jumpCount) return { hz: median(), fresh: false };
+        recent = odd;
+        odd = [];
+      } else {
+        recent.push(hz);
+        odd = [];
+        if (recent.length > cfg.size) recent.shift();
+      }
+      lastAt = now;
+      return { hz: median(), fresh: true };
+    },
+    reset() { recent = []; odd = []; lastAt = -Infinity; },
+  };
+}
+
+// True once the pitch has stayed inside the window for tunedMs. Changing string or drifting out starts over.
+function createHold(cfg = TRACK) {
+  let since = null;
+  let on = null;
+  return {
+    push(string, off, windowCents, now) {
+      if (string === null || Math.abs(off) > windowCents) { since = null; on = null; return false; }
+      if (string !== on) { on = string; since = now; }
+      return now - since >= cfg.tunedMs;
+    },
+    reset() { since = null; on = null; },
+  };
+}
+
+// Player settings: the gear sheet's choices and sliders. Pure (no DOM); stored as JSON in localStorage.
+// Anything missing or unreadable falls back to the default, one setting at a time. Same shape as Block Drop's.
+
+const SETTINGS = {
+  key: 'guitar-tuner.settings.v1',
+  choices: {
+    tuning: {
+      heading: 'Tuning',
+      options: [
+        { id: 'standard', label: 'Standard', note: 'E A D G B E, thickest string first.' },
+        { id: 'drop_d', label: 'Drop D', note: 'D A D G B E. Only the thickest string changes.' },
+        { id: 'half_down', label: 'Half down', note: 'E♭ A♭ D♭ G♭ B♭ E♭. Every string a half step lower.' },
+        { id: 'dadgad', label: 'DADGAD', note: 'D A D G A D.' },
+      ],
+      default: 'standard',
+    },
+    finish: {
+      heading: 'Finish',
+      options: [
+        { id: 'matte', label: 'Matte', note: 'Solid blocks with a soft grain, like moulded plastic.' },
+        { id: 'flat', label: 'Flat', note: 'Plain colour, no texture.' },
+      ],
+      default: 'matte',
+    },
+  },
+  sliders: {
+    window: { heading: 'In-tune window', min: 2, max: 10, step: 1, default: 5, unit: ' cents', note: 'How close counts as in tune. Smaller is stricter.' },
+    a4: { heading: 'Concert pitch', min: 430, max: 450, step: 1, default: 440, unit: ' Hz', note: 'The A everything is measured from. Leave it at 440 unless you play along with something that differs.' },
+  },
+};
+
+function defaults() {
+  const out = {};
+  for (const [k, c] of Object.entries(SETTINGS.choices)) out[k] = c.default;
+  for (const [k, s] of Object.entries(SETTINGS.sliders)) out[k] = s.default;
+  return out;
+}
+
+function clampSlider(key, v) {
+  const s = SETTINGS.sliders[key];
+  if (typeof v !== 'number' || !Number.isFinite(v)) return s.default;
+  const snapped = s.min + Math.round((v - s.min) / s.step) * s.step;
+  return Math.min(s.max, Math.max(s.min, snapped));
+}
+
+function parseSettings(raw) {
+  const out = defaults();
+  if (!raw) return out;
+  let v;
+  try { v = JSON.parse(raw); } catch { return out; }
+  if (!v || typeof v !== 'object') return out;
+  for (const [k, c] of Object.entries(SETTINGS.choices)) if (c.options.some((o) => o.id === v[k])) out[k] = v[k];
+  for (const k of Object.keys(SETTINGS.sliders)) if (k in v) out[k] = clampSlider(k, v[k]);
+  return out;
+}
+
+// Guitar Tuner page: the microphone, the board, the strings and the settings sheet.
+// Pitch reading lives in pitch.mjs, notes and tunings in notes.mjs, settings in settings.mjs.
+
+
+
+const UI = {
+  cols: 11, // odd, so there is a middle column
+  centsPerCol: 10, // the board spans a bit over half a semitone each way
+  rows: 14,
+  endsPx: 22, // room under the board for Flat and Sharp (.stage padding)
+  maxCell: 34, // px, largest cell on big screens
+  gap: 2, // px between cells
+  cellRadius: 0.2, // corner radius as a share of the cell
+  readMs: 50, // one reading this often
+  fallMs: 130, // the trail drops one row this often
+  glide: 0.35, // how much of the way the block moves to its new place each frame
+  noiseTile: 64,
+  grainAlpha: 0.11,
+  plastic: { topLight: 0.16, bottomShade: 0.2, rimLight: 0.22, rimShade: 0.18 },
+  tone: { seconds: 2.5, level: 0.3, harmonics: [1, 0.5, 0.25, 0.12, 0.06] }, // reference note
+  toneTailMs: 250, // ignore the mic this long after a reference note, so it never hears itself
+  // Block Drop's muted tones: one per string, light then dark theme.
+  tones: {
+    light: ['#6f7f99', '#b0925f', '#8673a3', '#6f9479', '#ad7666', '#5f8692'],
+    dark: ['#7f90ab', '#c09f6c', '#9886b4', '#80a68a', '#bd8676', '#7098a4'],
+  },
+};
+
+const MIC_HELP = {
+  NotAllowedError: 'The microphone is blocked. Allow it for this site in your browser settings, then try again.',
+  NotFoundError: 'No microphone found on this device.',
+  NotReadableError: 'Another app is using the microphone. Close it and try again.',
+  none: 'This viewer can’t use the microphone. Open the page in Safari or Chrome.',
+  other: 'The microphone didn’t start. Try again.',
+  ended: 'The microphone stopped. Tap to start again.',
+};
+const EARS_HELP = 'You can still tap a string to hear its note.';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  board: $('board'), note: $('note'), cents: $('cents'), hz: $('hz'), advice: $('advice'), strings: $('strings'), mode: $('mode'),
+  overlay: $('overlay'), oTitle: $('overlay-title'), oSub: $('overlay-sub'), oBtn: $('overlay-btn'), listen: $('listen'),
+  gear: $('gear'), scrim: $('sheet-scrim'), sheetBody: $('sheet-body'), done: $('sheet-done'), stage: document.querySelector('.stage'),
+};
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (t !== 'light' && darkMq.matches); };
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const tones = () => (isDark() ? UI.tones.dark : UI.tones.light);
+
+function store(op, key, value) {
+  try { return op === 'get' ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; /* storage blocked: lasts this visit */ }
+}
+
+let settings = parseSettings(store('get', SETTINGS.key));
+let picked = null; // string index the player chose, or null for automatic
+let tuned = new Set();
+let source = null; // { sampleRate, read(buf) } while listening
+let starting = false;
+let run = 0; // goes up on every start and stop, so a slow permission prompt can't revive an old one
+let audio = null;
+let stream = null;
+let wake = null;
+let muteUntil = 0;
+let view = null; // what is on screen: { string, off, fresh }
+let blockX = null;
+let trail = []; // newest first: { col, string, ok } or null
+let cell = 24;
+let lastRead = 0;
+let lastFall = 0;
+const buf = new Float32Array(PITCH.windowSize);
+const tracker = createTracker();
+const hold = createHold();
+const tuning = () => TUNINGS[settings.tuning];
+
+// ---------- Matte plastic blocks (Block Drop's): each tone drawn once per size, then stamped ----------
+
+let sprites = new Map();
+let noise = null;
+
+function noiseTile() {
+  if (noise) return noise;
+  const n = UI.noiseTile;
+  noise = document.createElement('canvas');
+  noise.width = n;
+  noise.height = n;
+  const ctx = noise.getContext('2d');
+  const img = ctx.createImageData(n, n);
+  let s = 0x9e3779b9;
+  for (let i = 0; i < img.data.length; i += 4) {
+    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    const v = (s >>> 24) > 127 ? 255 : 0;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = (s >>> 8) & 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return noise;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h); // older phones: square corners
+}
+
+function sprite(color, size) {
+  const dpr = window.devicePixelRatio || 1;
+  const key = `${color}|${size}|${dpr}|${settings.finish}`;
+  let c = sprites.get(key);
+  if (c) return c;
+  const px = Math.max(1, Math.round(size * dpr));
+  c = document.createElement('canvas');
+  c.width = px;
+  c.height = px;
+  const ctx = c.getContext('2d');
+  const g = (UI.gap / 2) * dpr;
+  const s = px - 2 * g;
+  const r = s * UI.cellRadius;
+  roundRect(ctx, g, g, s, s, r);
+  ctx.fillStyle = color;
+  ctx.fill();
+  if (settings.finish === 'matte') {
+    const P = UI.plastic;
+    ctx.save();
+    roundRect(ctx, g, g, s, s, r);
+    ctx.clip();
+    const light = ctx.createLinearGradient(0, g, 0, g + s);
+    light.addColorStop(0, `rgba(255,255,255,${P.topLight})`);
+    light.addColorStop(0.45, 'rgba(255,255,255,0)');
+    light.addColorStop(1, `rgba(0,0,0,${P.bottomShade})`);
+    ctx.fillStyle = light;
+    ctx.fillRect(g, g, s, s);
+    ctx.globalAlpha = UI.grainAlpha;
+    ctx.fillStyle = ctx.createPattern(noiseTile(), 'repeat');
+    ctx.fillRect(g, g, s, s);
+    ctx.globalAlpha = 1;
+    const lw = Math.max(1, dpr);
+    ctx.lineWidth = lw * 2;
+    ctx.strokeStyle = `rgba(255,255,255,${P.rimLight})`;
+    roundRect(ctx, g, g + lw, s, s, r);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(0,0,0,${P.rimShade})`;
+    roundRect(ctx, g, g - lw, s, s, r);
+    ctx.stroke();
+    ctx.restore();
+  }
+  sprites.set(key, c);
+  return c;
+}
+
+// ---------- Layout and drawing ----------
+
+const mid = (UI.cols - 1) / 2;
+const column = (off) => Math.max(0, Math.min(UI.cols - 1, mid + off / UI.centsPerCol));
+
+function layout() {
+  const stage = els.stage.getBoundingClientRect();
+  const byW = (stage.width - 2) / UI.cols;
+  const byH = (stage.height - UI.endsPx - 2) / UI.rows;
+  cell = Math.max(10, Math.floor(Math.min(UI.maxCell, byW, byH)));
+  const w = cell * UI.cols;
+  const h = cell * UI.rows;
+  const dpr = window.devicePixelRatio || 1;
+  els.board.width = w * dpr;
+  els.board.height = h * dpr;
+  els.board.style.width = `${w}px`;
+  els.board.style.height = `${h}px`;
+  els.board.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function draw() {
+  const ctx = els.board.getContext('2d');
+  const colors = tones();
+  const grid = css('--grid');
+  const lane = css('--line');
+  const s = cell - UI.gap;
+  ctx.clearRect(0, 0, cell * UI.cols, cell * UI.rows);
+  for (let y = 0; y < UI.rows; y++) {
+    for (let x = 0; x < UI.cols; x++) {
+      ctx.fillStyle = x === mid ? lane : grid;
+      roundRect(ctx, x * cell + UI.gap / 2, y * cell + UI.gap / 2, s, s, s * UI.cellRadius);
+      ctx.fill();
+    }
+  }
+  trail.forEach((t, i) => {
+    if (!t) return;
+    ctx.globalAlpha = 0.75 * (1 - i / UI.rows); // older readings fade as they fall
+    ctx.drawImage(sprite(colors[t.string], cell), t.col * cell, (i + 1) * cell, cell, cell);
+  });
+  ctx.globalAlpha = 1;
+  if (view && blockX !== null) {
+    ctx.globalAlpha = view.fresh ? 1 : 0.55;
+    ctx.drawImage(sprite(colors[view.string], cell), blockX * cell, 0, cell, cell);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+function show() {
+  if (view) {
+    const c = Math.round(view.off);
+    setText(els.note, noteLabel(tuning()[view.string]));
+    setText(els.cents, `${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(c)}`);
+    setText(els.hz, view.hz.toFixed(1));
+    setText(els.advice, tuned.size === tuning().length ? 'All six in tune' : advice(view.off, settings.window));
+  } else {
+    setText(els.note, picked === null ? '–' : noteLabel(tuning()[picked]));
+    setText(els.cents, '–');
+    setText(els.hz, picked === null ? '–' : midiToHz(tuning()[picked], settings.a4).toFixed(1));
+    setText(els.advice, !source ? 'Ready' : tuned.size === tuning().length ? 'All six in tune' : 'Play a string');
+  }
+  els.advice.classList.toggle('ok', tuned.size === tuning().length || Boolean(view && Math.abs(view.off) <= settings.window));
+  const colors = tones();
+  [...els.strings.children].forEach((b, i) => {
+    b.style.setProperty('--tone', colors[i]);
+    b.classList.toggle('live', view?.string === i);
+    b.classList.toggle('picked', picked === i);
+    b.classList.toggle('tuned', tuned.has(i));
+    b.setAttribute('aria-pressed', String(picked === i));
+    b.setAttribute('aria-label', `String ${tuning().length - i}, ${noteLabel(tuning()[i])}${tuned.has(i) ? ', in tune' : ''}: hear it and tune only this one`);
+  });
+  setText(els.mode, picked === null ? 'Finds the string for you' : `Only ${noteLabel(tuning()[picked])} · tap it again for all`);
+}
+
+// ---------- Listening ----------
+
+function read(now) {
+  let found = null;
+  if (now >= muteUntil) {
+    source.read(buf);
+    found = detect(buf, source.sampleRate);
+  }
+  const heard = tracker.push(found ? found.hz : null, now);
+  if (!heard) {
+    view = null;
+    blockX = null;
+    hold.reset();
+  } else {
+    const m = matchString(heard.hz, tuning(), settings.a4, picked);
+    if (view && view.string !== m.string) blockX = null; // a new string: jump, don't slide across the board
+    view = { ...m, hz: heard.hz, fresh: heard.fresh };
+    if (heard.fresh) {
+      if (hold.push(m.string, m.off, settings.window, now)) tuned.add(m.string);
+      else if (Math.abs(m.off) > settings.window * 2) tuned.delete(m.string); // knocked out again
+    } else hold.reset();
+  }
+  show();
+}
+
+function loop(now) {
+  if (source) {
+    if (now - lastRead >= UI.readMs) { lastRead = now; read(now); }
+    if (view) {
+      const to = column(view.off);
+      blockX = blockX === null ? to : blockX + (to - blockX) * UI.glide;
+    }
+    if (now - lastFall >= UI.fallMs) {
+      lastFall = now;
+      trail.unshift(view?.fresh ? { col: Math.round(column(view.off)), string: view.string } : null);
+      trail.length = Math.min(trail.length, UI.rows - 1);
+    }
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+function context() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audio || audio.state === 'closed') audio = new Ctx();
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+  return audio;
+}
+
+function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* only Safari has it */ } }
+
+async function openMic(mine) {
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no mic API'), { name: 'none' });
+  session('play-and-record');
+  const ctx = context(); // inside the tap, or iPhones keep it silent
+  // Phones clean up speech by default, which bends a guitar note: ask for the raw sound.
+  const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  if (mine !== run) { got.getTracks().forEach((t) => t.stop()); return null; }
+  if (!ctx) { got.getTracks().forEach((t) => t.stop()); throw new Error('no audio'); }
+  stream = got;
+  if (ctx.state !== 'running') await ctx.resume();
+  if (mine !== run) { got.getTracks().forEach((t) => t.stop()); return null; }
+  const node = ctx.createMediaStreamSource(got);
+  const tap = ctx.createAnalyser();
+  tap.fftSize = PITCH.windowSize;
+  const quiet = ctx.createGain(); // Safari only runs nodes that lead to the speaker: lead there at zero volume
+  quiet.gain.value = 0;
+  node.connect(tap).connect(quiet).connect(ctx.destination);
+  got.getAudioTracks()[0].addEventListener('ended', () => { if (stream === got) stop(MIC_HELP.ended); });
+  return { sampleRate: ctx.sampleRate, read: (b) => tap.getFloatTimeDomainData(b), close: () => { node.disconnect(); tap.disconnect(); quiet.disconnect(); } };
+}
+
+async function start() {
+  if (source || starting) return;
+  starting = true;
+  const mine = ++run;
+  els.oBtn.disabled = els.listen.disabled = true;
+  try {
+    const s = typeof demoSource === 'function' ? demoSource(tuning().map((m) => midiToHz(m, settings.a4))) : await openMic(mine);
+    if (!s) return;
+    source = s;
+    tuned = new Set();
+    trail = [];
+    tracker.reset();
+    hold.reset();
+    els.overlay.hidden = true;
+    els.listen.textContent = 'Stop';
+    navigator.wakeLock?.request('screen').then((w) => { if (source) wake = w; else w.release(); }).catch(() => {}); // keep the screen on
+    show();
+  } catch (e) {
+    if (mine === run) stop(MIC_HELP[e.name] ?? MIC_HELP.other);
+  } finally {
+    starting = false;
+    els.oBtn.disabled = els.listen.disabled = false;
+  }
+}
+
+function stop(message = '') {
+  run++;
+  source?.close?.();
+  source = null;
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  wake?.release().catch(() => {});
+  wake = null;
+  session('auto');
+  view = null;
+  blockX = null;
+  tracker.reset();
+  hold.reset();
+  els.listen.textContent = 'Start';
+  els.oTitle.textContent = message ? 'Can’t hear you' : 'Paused';
+  els.oSub.textContent = message ? `${message} ${EARS_HELP}` : EARS_HELP;
+  els.oBtn.textContent = message ? 'Try again' : 'Start';
+  els.overlay.hidden = false;
+  show();
+  draw();
+}
+
+// ---------- Strings: tap to hear the note and tune only that one, tap again to go back to all ----------
+
+let playing = null;
+function silence() {
+  if (!playing) return;
+  try { playing.stop(); } catch { /* already over */ }
+  playing = null;
+}
+
+function playTone(hz) {
+  if (!source) session('playback'); // iPhone: heard even with the silent switch on
+  const ctx = context();
+  if (!ctx) return;
+  silence();
+  const T = UI.tone;
+  const osc = ctx.createOscillator();
+  const real = new Float32Array(T.harmonics.length + 1);
+  const imag = new Float32Array(T.harmonics.length + 1);
+  T.harmonics.forEach((a, i) => { imag[i + 1] = a; });
+  osc.setPeriodicWave(ctx.createPeriodicWave(real, imag));
+  osc.frequency.value = hz;
+  const gain = ctx.createGain();
+  const t = ctx.currentTime;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(T.level, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + T.seconds);
+  osc.connect(gain).connect(ctx.destination);
+  osc.onended = () => { osc.disconnect(); gain.disconnect(); if (playing === osc) playing = null; };
+  osc.start(t);
+  osc.stop(t + T.seconds);
+  playing = osc;
+  muteUntil = performance.now() + T.seconds * 1000 + UI.toneTailMs;
+}
+
+function tapString(i) {
+  if (picked === i) {
+    picked = null;
+    silence();
+    muteUntil = Math.min(muteUntil, performance.now() + UI.toneTailMs);
+  } else {
+    picked = i;
+    playTone(midiToHz(tuning()[i], settings.a4));
+  }
+  view = null;
+  blockX = null;
+  tracker.reset();
+  hold.reset();
+  show();
+  draw();
+}
+
+function buildStrings() {
+  els.strings.replaceChildren(...tuning().map((m, i) => {
+    const b = el('button', 'string', noteName(m));
+    b.type = 'button';
+    b.addEventListener('click', () => tapString(i));
+    return b;
+  }));
+}
+
+// ---------- Settings sheet (Block Drop's: segmented rows and sliders, applied live) ----------
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function apply(changed) {
+  store('set', SETTINGS.key, JSON.stringify(settings));
+  sprites = new Map();
+  if (changed !== 'finish') { // the target moved: earlier ticks no longer mean anything
+    tuned = new Set();
+    trail = [];
+    hold.reset();
+    view = null;
+    blockX = null;
+  }
+  if (changed === 'tuning') { picked = null; silence(); }
+  if (changed === undefined || changed === 'tuning') buildStrings();
+  show();
+  layout();
+}
+
+function segRow(key) {
+  const c = SETTINGS.choices[key];
+  const row = el('div', 'set-row');
+  const label = el('h3', 'set-label', c.heading);
+  label.id = `set-${key}`;
+  const seg = el('div', 'seg');
+  seg.setAttribute('role', 'radiogroup');
+  seg.setAttribute('aria-labelledby', label.id);
+  const blurb = el('p', 'set-blurb');
+  const buttons = c.options.map((o) => {
+    const b = el('button', 'seg-opt', o.label);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.addEventListener('click', () => choose(o.id));
+    return b;
+  });
+  const paint = () => c.options.forEach((o, i) => {
+    const on = settings[key] === o.id;
+    buttons[i].classList.toggle('on', on);
+    buttons[i].setAttribute('aria-checked', String(on));
+    buttons[i].tabIndex = on ? 0 : -1;
+    if (on) blurb.textContent = o.note;
+  });
+  function choose(id) { if (settings[key] === id) return; settings = { ...settings, [key]: id }; paint(); apply(key); }
+  seg.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const i = c.options.findIndex((o) => o.id === settings[key]);
+    const j = Math.min(c.options.length - 1, Math.max(0, i + d));
+    choose(c.options[j].id);
+    buttons[j].focus();
+  });
+  seg.append(...buttons);
+  paint();
+  row.append(label, seg, blurb);
+  return row;
+}
+
+function sliderRow(key) {
+  const s = SETTINGS.sliders[key];
+  const row = el('div', 'set-row');
+  const head = el('div', 'set-head');
+  const label = el('label', 'set-label', s.heading);
+  label.htmlFor = `set-${key}`;
+  const value = el('span', 'set-value', `${settings[key]}${s.unit}`);
+  const range = el('input', 'set-range');
+  Object.assign(range, { type: 'range', id: `set-${key}`, min: s.min, max: s.max, step: s.step, value: settings[key] });
+  range.addEventListener('input', () => {
+    settings = { ...settings, [key]: Number(range.value) };
+    value.textContent = `${settings[key]}${s.unit}`;
+    apply(key);
+  });
+  head.append(label, value);
+  row.append(head, range, el('p', 'set-blurb', s.note));
+  return row;
+}
+
+function openSheet() { els.scrim.hidden = false; els.done.focus(); }
+function closeSheet() { els.scrim.hidden = true; els.gear.focus(); }
+
+// ---------- Wiring ----------
+
+els.oBtn.addEventListener('click', start);
+els.listen.addEventListener('click', () => (source ? stop() : start()));
+els.gear.addEventListener('click', openSheet);
+els.done.addEventListener('click', closeSheet);
+els.scrim.addEventListener('pointerdown', (e) => { if (e.target === els.scrim) closeSheet(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.scrim.hidden) closeSheet(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && source) stop(); }); // never listen in the background
+addEventListener('resize', layout);
+const retheme = () => { sprites = new Map(); show(); draw(); };
+darkMq.addEventListener('change', retheme);
+new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+els.sheetBody.replaceChildren(segRow('tuning'), sliderRow('window'), sliderRow('a4'), segRow('finish'));
+els.oSub.textContent = 'Play a string and slide the block into the middle column.';
+apply();
+if (typeof demoSource === 'function') start();
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
